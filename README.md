@@ -66,6 +66,14 @@ Monitor a log file with Basic Authentication and a 20-second polling interval:
 python http-tail.py http://myhost.com/debug.log --user myusername --password mypassword --interval 20
 ```
 
+## Tests
+
+The tests start a local HTTP server and run the script against it. They only need the Python standard library besides `requests`:
+
+```
+python -m unittest discover -s tests -t .
+```
+
 ## Contributing
 
 Feel free to fork the repository and submit pull requests with any improvements or fixes.
