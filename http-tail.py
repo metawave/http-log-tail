@@ -35,6 +35,10 @@ while True:
 
         content_length = int(response.headers.get('Content-Length', 0))
 
+        if content_length < last_size:
+            print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
+            last_size = 0
+
         if content_length > last_size:
             headers = {"Range": f"bytes={last_size}-"}
             response = s.get(file_url, headers=headers)
