@@ -4,6 +4,17 @@ import time
 import sys
 from requests.exceptions import HTTPError, ConnectionError
 
+
+def unseen_part(response, offset):
+    """Returns the content after offset and the new file size, also when the server ignored the Range header."""
+    data = response.content
+    if response.status_code == 206:
+        return data, offset + len(data)
+    if len(data) >= offset:
+        return data[offset:], len(data)
+    return data, len(data)
+
+
 parser = argparse.ArgumentParser(description='Monitor changes to a log file over HTTP.')
 parser.add_argument('url', type=str, help='The URL of the log file to monitor.')
 parser.add_argument('--user', type=str, help='The username for Basic Auth.', default=None)
@@ -38,9 +49,12 @@ while True:
         if content_length > last_size:
             headers = {"Range": f"bytes={last_size}-"}
             response = s.get(file_url, headers=headers)
-            print(response.text, end='')
-
-            last_size = content_length
+            if response.status_code == 416:
+                last_size = 0  # the file shrank between HEAD and GET, so it is read again from the start
+            else:
+                response.raise_for_status()
+                data, last_size = unseen_part(response, last_size)
+                print(data.decode('utf-8', errors='replace'), end='')
 
     except (ConnectionError, HTTPError) as e:
         print(e, file=sys.stderr)

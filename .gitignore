@@ -3,3 +3,6 @@
 
 # virtualenv
 venv/
+
+# python
+__pycache__/
