@@ -28,6 +28,9 @@ username = args.user
 password = args.password
 interval = args.interval
 
+# stdout is block-buffered when it is a pipe or file, which would delay log lines until the buffer fills
+sys.stdout.reconfigure(line_buffering=True)
+
 last_size = 0
 
 s = requests.Session()
