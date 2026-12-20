@@ -10,7 +10,7 @@ POLL_INTERVAL_SECONDS = 1
 
 
 class TailProcess:
-    """Runs http-tail.py as a subprocess and collects its stdout lines in the background."""
+    """Runs http-tail.py as a subprocess and collects its stdout and stderr lines in the background."""
 
     def __init__(self, url, unbuffered=True, extra_args=()):
         env = dict(os.environ)
@@ -25,19 +25,25 @@ class TailProcess:
         )
         self._lines = queue.Queue()
         self._errors = queue.Queue()
-        threading.Thread(target=self._collect_lines, daemon=True).start()
-        threading.Thread(target=self._collect_errors, daemon=True).start()
+        threading.Thread(target=self._collect, args=(self._process.stdout, self._lines), daemon=True).start()
+        threading.Thread(target=self._collect, args=(self._process.stderr, self._errors), daemon=True).start()
 
-    def _collect_lines(self):
-        for line in self._process.stdout:
-            self._lines.put(line.decode("utf-8"))
-
-    def _collect_errors(self):
-        for line in self._process.stderr:
-            self._errors.put(line.decode("utf-8"))
+    def _collect(self, stream, lines):
+        for line in stream:
+            lines.put(line.decode("utf-8"))
 
     def read_lines(self, count, timeout=5):
         return [self._lines.get(timeout=timeout) for _ in range(count)]
+
+    def read_errors(self, wait):
+        errors = []
+        try:
+            errors.append(self._errors.get(timeout=wait))
+        except queue.Empty:
+            return errors
+        while not self._errors.empty():
+            errors.append(self._errors.get_nowait())
+        return errors
 
     def read_error(self, timeout=5):
         return self._errors.get(timeout=timeout)
