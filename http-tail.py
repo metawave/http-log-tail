@@ -45,6 +45,28 @@ def positive_seconds(value):
     return seconds
 
 
+def compressed_encoding(response):
+    header = response.headers.get('Content-Encoding', '').strip()
+    encodings = [part.strip().lower() for part in header.split(',') if part.strip()]
+    if any(part != 'identity' for part in encodings):
+        return header
+    return None
+
+
+def warn_if_compressed(response, already_warned):
+    if already_warned:
+        return True
+    encoding = compressed_encoding(response)
+    if encoding is None:
+        return False
+    print(
+        f'warning: server returned compressed response (Content-Encoding: {encoding}); '
+        'byte offsets and rotation detection may be unreliable',
+        file=sys.stderr,
+    )
+    return True
+
+
 parser = argparse.ArgumentParser(description='Monitor changes to a log file over HTTP.')
 parser.add_argument('url', type=str, help='The URL of the log file to monitor.')
 parser.add_argument('--user', type=str, help='The username for Basic Auth.', default=None)
@@ -66,8 +88,11 @@ sys.stdout.reconfigure(line_buffering=True)
 last_size = 0
 validators = {}  # ETag/Last-Modified of the last GET, used only when the server sends no Content-Length
 missing_content_length_reported = False
+warned_compression = False
 
 s = requests.Session()
+# Request uncompressed responses so Content-Length and Range offsets match response.content
+s.headers['Accept-Encoding'] = 'identity'
 
 # Set Basic Auth credentials if provided
 if username and password:
@@ -80,6 +105,7 @@ while True:
         response = s.head(file_url, timeout=timeout)
         if not response.ok:
             response.raise_for_status()
+        warned_compression = warn_if_compressed(response, warned_compression)
 
         content_length = content_length_of(response)
 
@@ -92,6 +118,7 @@ while True:
             response = s.get(file_url, headers=validators, timeout=timeout)
             if response.status_code != 304:  # 304 Not Modified: nothing changed since the last GET
                 response.raise_for_status()
+                warned_compression = warn_if_compressed(response, warned_compression)
                 if len(response.content) < last_size:
                     print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
                     last_size = 0
@@ -110,6 +137,7 @@ while True:
                     last_size = 0  # the file shrank between HEAD and GET, so it is read again from the start
                 else:
                     response.raise_for_status()
+                    warned_compression = warn_if_compressed(response, warned_compression)
                     last_size = print_new_content(response, last_size)
 
     except (ConnectionError, HTTPError, Timeout) as e:
