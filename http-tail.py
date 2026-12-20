@@ -15,6 +15,29 @@ def unseen_part(response, offset):
     return data, len(data)
 
 
+def content_length_of(response):
+    """Returns the Content-Length as int, or None if the header is missing or not a number."""
+    try:
+        return int(response.headers.get('Content-Length'))
+    except (TypeError, ValueError):
+        return None
+
+
+def validators_of(response):
+    headers = {}
+    if 'ETag' in response.headers:
+        headers['If-None-Match'] = response.headers['ETag']
+    if 'Last-Modified' in response.headers:
+        headers['If-Modified-Since'] = response.headers['Last-Modified']
+    return headers
+
+
+def print_new_content(response, offset):
+    data, size = unseen_part(response, offset)
+    print(data.decode('utf-8', errors='replace'), end='')
+    return size
+
+
 parser = argparse.ArgumentParser(description='Monitor changes to a log file over HTTP.')
 parser.add_argument('url', type=str, help='The URL of the log file to monitor.')
 parser.add_argument('--user', type=str, help='The username for Basic Auth.', default=None)
@@ -32,6 +55,8 @@ interval = args.interval
 sys.stdout.reconfigure(line_buffering=True)
 
 last_size = 0
+validators = {}  # ETag/Last-Modified of the last GET, used only when the server sends no Content-Length
+missing_content_length_reported = False
 
 s = requests.Session()
 
@@ -47,21 +72,36 @@ while True:
         if not response.ok:
             response.raise_for_status()
 
-        content_length = int(response.headers.get('Content-Length', 0))
+        content_length = content_length_of(response)
 
-        if content_length < last_size:
-            print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
-            last_size = 0
+        if content_length is None:
+            # without a size from HEAD, every poll fetches the file with GET and picks out the unseen part
+            if not missing_content_length_reported:
+                print('server does not send Content-Length, polling with GET instead', file=sys.stderr)
+                missing_content_length_reported = True
 
-        if content_length > last_size:
-            headers = {"Range": f"bytes={last_size}-"}
-            response = s.get(file_url, headers=headers)
-            if response.status_code == 416:
-                last_size = 0  # the file shrank between HEAD and GET, so it is read again from the start
-            else:
+            response = s.get(file_url, headers=validators)
+            if response.status_code != 304:  # 304 Not Modified: nothing changed since the last GET
                 response.raise_for_status()
-                data, last_size = unseen_part(response, last_size)
-                print(data.decode('utf-8', errors='replace'), end='')
+                if len(response.content) < last_size:
+                    print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
+                    last_size = 0
+                last_size = print_new_content(response, last_size)
+                validators = validators_of(response)
+
+        else:
+            if content_length < last_size:
+                print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
+                last_size = 0
+
+            if content_length > last_size:
+                headers = {"Range": f"bytes={last_size}-"}
+                response = s.get(file_url, headers=headers)
+                if response.status_code == 416:
+                    last_size = 0  # the file shrank between HEAD and GET, so it is read again from the start
+                else:
+                    response.raise_for_status()
+                    last_size = print_new_content(response, last_size)
 
     except (ConnectionError, HTTPError) as e:
         print(e, file=sys.stderr)
