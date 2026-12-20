@@ -24,7 +24,7 @@ pip install requests
 
 ## Usage
 
-To use the script, you must provide the URL of the log file as a required argument. Optional arguments include Basic Authentication credentials and a custom polling interval.
+To use the script, you must provide the URL of the log file as a required argument. Optional arguments include Basic Authentication credentials, a custom polling interval, and a timeout for HTTP requests.
 
 ### Basic Usage
 
@@ -51,6 +51,14 @@ python http-tail.py <file_url> --interval <interval>
 ```
 
 Replace `<interval>` with the desired number of seconds to wait between checks.
+
+### Request Timeout
+
+By default, each HTTP request waits at most 10 seconds for the server to respond. If the server does not answer in time, the error is printed to stderr and the script tries again at the next polling interval. To change the timeout (in seconds), use the `--timeout` option:
+
+```
+python http-tail.py <file_url> --timeout <timeout>
+```
 
 ## Example
 
