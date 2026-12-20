@@ -12,13 +12,13 @@ POLL_INTERVAL_SECONDS = 1
 class TailProcess:
     """Runs http-tail.py as a subprocess and collects its stdout and stderr lines in the background."""
 
-    def __init__(self, url, unbuffered=True):
+    def __init__(self, url, unbuffered=True, extra_args=()):
         env = dict(os.environ)
         env.pop("PYTHONUNBUFFERED", None)
         if unbuffered:
             env["PYTHONUNBUFFERED"] = "1"
         self._process = subprocess.Popen(
-            [sys.executable, str(SCRIPT), url, "--interval", str(POLL_INTERVAL_SECONDS)],
+            [sys.executable, str(SCRIPT), url, "--interval", str(POLL_INTERVAL_SECONDS), *extra_args],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
@@ -45,6 +45,9 @@ class TailProcess:
             errors.append(self._errors.get_nowait())
         return errors
 
+    def read_error(self, timeout=5):
+        return self._errors.get(timeout=timeout)
+
     def pending_lines(self, wait):
         try:
             first = self._lines.get(timeout=wait)
@@ -54,6 +57,9 @@ class TailProcess:
         while not self._lines.empty():
             rest.append(self._lines.get_nowait())
         return [first] + rest
+
+    def is_running(self):
+        return self._process.poll() is None
 
     def stop(self):
         self._process.kill()
