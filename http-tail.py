@@ -38,6 +38,11 @@ def print_new_content(response, offset):
     return size
 
 
+def rejects_head(response):
+    """405 Method Not Allowed and 501 Not Implemented mean the server does not handle HEAD requests."""
+    return response.status_code in (405, 501)
+
+
 def positive_seconds(value):
     seconds = float(value)
     if seconds <= 0:
@@ -88,6 +93,7 @@ sys.stdout.reconfigure(line_buffering=True)
 last_size = 0
 validators = {}  # ETag/Last-Modified of the last GET, used only when the server sends no Content-Length
 missing_content_length_reported = False
+head_supported = True
 warned_compression = False
 
 s = requests.Session()
@@ -102,16 +108,21 @@ while True:
     response = None
 
     try:
-        response = s.head(file_url, timeout=timeout)
-        if not response.ok:
-            response.raise_for_status()
-        warned_compression = warn_if_compressed(response, warned_compression)
-
-        content_length = content_length_of(response)
+        content_length = None
+        if head_supported:
+            response = s.head(file_url, timeout=timeout)
+            if rejects_head(response):
+                head_supported = False
+                print('server does not support HEAD, polling with GET instead', file=sys.stderr)
+            else:
+                if not response.ok:
+                    response.raise_for_status()
+                warned_compression = warn_if_compressed(response, warned_compression)
+                content_length = content_length_of(response)
 
         if content_length is None:
             # without a size from HEAD, every poll fetches the file with GET and picks out the unseen part
-            if not missing_content_length_reported:
+            if head_supported and not missing_content_length_reported:
                 print('server does not send Content-Length, polling with GET instead', file=sys.stderr)
                 missing_content_length_reported = True
 
