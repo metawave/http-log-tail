@@ -1,5 +1,6 @@
 import requests
 import argparse
+import codecs
 import time
 import sys
 from requests.exceptions import HTTPError, ConnectionError, Timeout
@@ -32,9 +33,14 @@ def validators_of(response):
     return headers
 
 
-def print_new_content(response, offset):
+def new_utf8_decoder():
+    return codecs.getincrementaldecoder('utf-8')(errors='replace')
+
+
+def print_new_content(response, offset, decoder):
     data, size = unseen_part(response, offset)
-    print(data.decode('utf-8', errors='replace'), end='')
+    # the decoder keeps an incomplete multi-byte character at the end and completes it with the next chunk
+    print(decoder.decode(data), end='')
     return size
 
 
@@ -89,6 +95,7 @@ last_size = 0
 validators = {}  # ETag/Last-Modified of the last GET, used only when the server sends no Content-Length
 missing_content_length_reported = False
 warned_compression = False
+decoder = new_utf8_decoder()
 
 s = requests.Session()
 # Request uncompressed responses so Content-Length and Range offsets match response.content
@@ -122,23 +129,26 @@ while True:
                 if len(response.content) < last_size:
                     print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
                     last_size = 0
-                last_size = print_new_content(response, last_size)
+                    decoder.reset()
+                last_size = print_new_content(response, last_size, decoder)
                 validators = validators_of(response)
 
         else:
             if content_length < last_size:
                 print('log file was truncated or rotated, reading it from the start', file=sys.stderr)
                 last_size = 0
+                decoder.reset()
 
             if content_length > last_size:
                 headers = {"Range": f"bytes={last_size}-"}
                 response = s.get(file_url, headers=headers, timeout=timeout)
                 if response.status_code == 416:
                     last_size = 0  # the file shrank between HEAD and GET, so it is read again from the start
+                    decoder.reset()
                 else:
                     response.raise_for_status()
                     warned_compression = warn_if_compressed(response, warned_compression)
-                    last_size = print_new_content(response, last_size)
+                    last_size = print_new_content(response, last_size, decoder)
 
     except (ConnectionError, HTTPError, Timeout) as e:
         print(e, file=sys.stderr)
