@@ -76,6 +76,8 @@ python http-tail.py http://myhost.com/debug.log --user myusername --password myp
 
 ## Tests
 
+[![Tests](https://github.com/metawave/http-log-tail/actions/workflows/tests.yml/badge.svg)](https://github.com/metawave/http-log-tail/actions/workflows/tests.yml)
+
 The tests start a local HTTP server and run the script against it. They only need the Python standard library besides `requests`:
 
 ```
